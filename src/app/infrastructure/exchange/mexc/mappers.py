@@ -1,6 +1,6 @@
 """Mapping helpers between MEXC API payloads and domain objects."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -12,13 +12,13 @@ from src.app.domain.value_objects.order_book import DepthLevel, OrderBook
 from src.app.domain.value_objects.order_id import OrderId
 from src.app.domain.value_objects.order_status import OrderStatus
 from src.app.domain.value_objects.order_type import OrderType
+from src.app.domain.value_objects.qrl_price import QrlPrice
 from src.app.domain.value_objects.quantity import Quantity
 from src.app.domain.value_objects.side import Side
 from src.app.domain.value_objects.symbol import Symbol
 from src.app.domain.value_objects.time_in_force import TimeInForce
 from src.app.domain.value_objects.timestamp import Timestamp
 from src.app.domain.value_objects.trade_id import TradeId
-from src.app.domain.value_objects.qrl_price import QrlPrice
 
 
 def _to_decimal(value: Any) -> Decimal:
@@ -33,7 +33,7 @@ def _to_timestamp_from_ms(value: int | float | str) -> Timestamp:
             ms_value = int(value)
         except (TypeError, ValueError):
             ms_value = 0
-    dt = datetime.fromtimestamp(ms_value / 1000, tz=timezone.utc)
+    dt = datetime.fromtimestamp(ms_value / 1000, tz=UTC)
     return Timestamp(dt)
 
 
@@ -43,7 +43,11 @@ def server_time_to_timestamp(payload: dict[str, Any]) -> Timestamp:
 
 def account_from_api(payload: dict[str, Any]) -> Account:
     balances = [
-        Balance(asset=item["asset"], free=_to_decimal(item["free"]), locked=_to_decimal(item["locked"]))
+        Balance(
+                asset=item["asset"],
+                free=_to_decimal(item["free"]),
+                locked=_to_decimal(item["locked"]),
+            )
         for item in payload.get("balances", [])
     ]
     return Account(
@@ -71,7 +75,9 @@ def order_from_api(payload: dict[str, Any]) -> Order:
         order_type=OrderType(payload.get("type", "LIMIT")),
         status=OrderStatus(payload.get("status", "NEW")),
         price=price_vo,
-        quantity=Quantity(_to_decimal(payload.get("origQty", payload.get("quantity", "0.00000001")))),
+        quantity=Quantity(_to_decimal(
+            payload.get("origQty", payload.get("quantity", "0.00000001"))
+        )),
         time_in_force=TimeInForce(payload["timeInForce"]) if payload.get("timeInForce") else None,
         created_at=_to_timestamp_from_ms(payload.get("transactTime", payload.get("createTime", 0))),
         client_order_id=payload.get("clientOrderId") or payload.get("origClientOrderId"),
@@ -81,7 +87,7 @@ def order_from_api(payload: dict[str, Any]) -> Order:
         cumulative_quote_quantity=_to_decimal(payload.get("cummulativeQuoteQty", "0"))
         if payload.get("cummulativeQuoteQty") is not None
         else None,
-        updated_at=_to_timestamp_from_ms(payload["updateTime"]) if payload.get("updateTime") else None,
+        updated_at=_to_timestamp_from_ms(payload["updateTime"]) if payload.get("updateTime") else None,  # noqa: E501
     )
 
 
@@ -104,7 +110,7 @@ def _parse_levels(raw: Any) -> list[DepthLevel]:
     if not isinstance(raw, list):
         return levels
     for item in raw:
-        if not isinstance(item, (list, tuple)) or len(item) < 2:
+        if not isinstance(item, (list, tuple)) or len(item) < 2:  # noqa: PLR2004
             continue
         try:
             price = _to_decimal(item[0])
